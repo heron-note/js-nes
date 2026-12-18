@@ -25,6 +25,10 @@ import {
   loadShmupBulletPartBlocks,
   loadShmupMainSceneBlocks,
   loadShmupShipPartBlocks,
+  loadChaseGhostPartBlocks,
+  loadChaseMainSceneBlocks,
+  loadChasePacPartBlocks,
+  loadChasePelletPartBlocks,
 } from "./blocks/blockEditor.js";
 import { PART_TOOLBOX, SCENE_TOOLBOX } from "./blocks/toolbox.js";
 import {
@@ -1222,7 +1226,6 @@ function buildChase(opts: BuildOpts): ProjectV3 {
     "",
     "function update() {",
     "  Pac.move(pac);",
-    "  // ゴースト追尾",
     `  if (ghost.x > pac.x) { ghost.x -= ${ghostSpeed}; } else { ghost.x += ${ghostSpeed}; }`,
     `  if (ghost.y > pac.y) { ghost.y -= ${ghostSpeed}; } else { ghost.y += ${ghostSpeed}; }`,
     "  Ghost.move(ghost);",
@@ -1243,7 +1246,52 @@ function buildChase(opts: BuildOpts): ProjectV3 {
   place(project, "Pac", 120, 120);
   place(project, "Ghost", 40, 40);
   place(project, "Pellet", 200, 40);
+  seedChaseBlocks(project, opts);
   return project;
+}
+
+/**
+ * chase のキャラ／シーンへブロックの種を埋め込む（seedPlatformerBlocks と同方式）。
+ * 生成コードが従来の legacyCode と一致することは createTemplatesBlocks.test.ts で検証する。
+ */
+function seedChaseBlocks(project: ProjectV3, opts: BuildOpts): void {
+  if (typeof document === "undefined") return;
+  try {
+    const pacSpeed = tuneNum(opts, "speed", { slow: 1, normal: 2, fast: 3 }, 2);
+    const ghostSpeed = tuneNum(opts, "ghost", { normal: 1, fast: 2 }, 1);
+    for (const id of project.characterOrder) {
+      const ch = project.characters[id]!;
+      if (ch.name === "Pac") {
+        const c = capturePartBlockState(
+          (ws) => loadChasePacPartBlocks(ws, { pacSpeed }),
+          PART_TOOLBOX,
+        );
+        ch.behaviorBlocks = c.blocks;
+        ch.legacyCode = c.code;
+      } else if (ch.name === "Ghost") {
+        const c = capturePartBlockState(loadChaseGhostPartBlocks, PART_TOOLBOX);
+        ch.behaviorBlocks = c.blocks;
+        ch.legacyCode = c.code;
+      } else if (ch.name === "Pellet") {
+        const c = capturePartBlockState(loadChasePelletPartBlocks, PART_TOOLBOX);
+        ch.behaviorBlocks = c.blocks;
+        ch.legacyCode = c.code;
+      }
+    }
+    for (const id of project.sceneOrder) {
+      const sc = project.scenes[id]!;
+      if (sc.name === "Main") {
+        const c = captureSceneBlockState(
+          (ws) => loadChaseMainSceneBlocks(ws, { ghostSpeed }),
+          SCENE_TOOLBOX,
+        );
+        sc.logicBlocks = c.blocks;
+        sc.legacyCode = c.code;
+      }
+    }
+  } catch {
+    // テスト環境など DOM 不完全時は legacyCode のままにする
+  }
 }
 
 /** テンプレート ID から ProjectV3 を生成する。 */

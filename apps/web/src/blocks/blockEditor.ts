@@ -635,6 +635,38 @@ function instSetFrom(
   return b;
 }
 
+function instAdd(ws: Blockly.WorkspaceSvg, instance: string, field: string, num: number): Blockly.Block {
+  const b = newBlock(ws, "fjs_instance_field_add");
+  b.setFieldValue(instance, "INSTANCE");
+  b.setFieldValue(field, "FIELD");
+  b.setFieldValue(num, "NUM");
+  return b;
+}
+
+function instSub(ws: Blockly.WorkspaceSvg, instance: string, field: string, num: number): Blockly.Block {
+  const b = newBlock(ws, "fjs_instance_field_sub");
+  b.setFieldValue(instance, "INSTANCE");
+  b.setFieldValue(field, "FIELD");
+  b.setFieldValue(num, "NUM");
+  return b;
+}
+
+/** aInstance.aField OP bInstance.bField */
+function instCompare(
+  ws: Blockly.WorkspaceSvg,
+  aInstance: string,
+  aField: string,
+  op: string,
+  bInstance: string,
+  bField: string,
+): Blockly.Block {
+  const b = newBlock(ws, "fjs_compare_expr");
+  b.setFieldValue(op, "OP");
+  plugValue(b, "LEFT", instGet(ws, aInstance, aField));
+  plugValue(b, "RIGHT", instGet(ws, bInstance, bField));
+  return b;
+}
+
 /** インスタンス群＋init/update を1シーン分組み立てる。呼び出し側で先に workspace.clear() すること。 */
 function sceneShell(
   ws: Blockly.WorkspaceSvg,
@@ -1010,6 +1042,123 @@ export function loadShmupMainSceneBlocks(workspace: Blockly.WorkspaceSvg): void 
         instSet(ws, "ship", "x", 120),
         instSet(ws, "ship", "y", 200),
         instSet(ws, "alien", "y", 20),
+      ]),
+    ],
+  );
+}
+
+/**
+ * chase テンプレのブロック種（Phase C 第4弾）。
+ * 生成コードが従来の legacyCode と一致することは createTemplatesBlocks.test.ts で検証する。
+ */
+export function loadChasePacPartBlocks(
+  workspace: Blockly.WorkspaceSvg,
+  opts: { pacSpeed: number },
+): void {
+  const ws = workspace;
+  ws.clear();
+  const sp = opts.pacSpeed;
+  partShell(
+    ws,
+    [
+      ["x", 120],
+      ["y", 120],
+      ["hx", 0],
+      ["hy", 0],
+      ["hit", 0],
+    ],
+    [
+      ifStmt(ws, btnCond(ws, "right", "held"), [selfAdd(ws, "x", sp)]),
+      ifStmt(ws, btnCond(ws, "left", "held"), [selfSub(ws, "x", sp)]),
+      ifStmt(ws, btnCond(ws, "up", "held"), [selfSub(ws, "y", sp)]),
+      ifStmt(ws, btnCond(ws, "down", "held"), [selfAdd(ws, "y", sp)]),
+      ifStmt(ws, selfCompare(ws, "x", "<", 24), [selfSet(ws, "x", 24)]),
+      ifStmt(ws, selfCompare(ws, "x", ">", 224), [selfSet(ws, "x", 224)]),
+      ifStmt(ws, selfCompare(ws, "y", "<", 24), [selfSet(ws, "y", 24)]),
+      ifStmt(ws, selfCompare(ws, "y", ">", 200), [selfSet(ws, "y", 200)]),
+      drawSpriteStmt(ws, 0, selfGet(ws, "x"), selfGet(ws, "y"), 0, 0),
+    ],
+  );
+}
+
+export function loadChaseGhostPartBlocks(workspace: Blockly.WorkspaceSvg): void {
+  const ws = workspace;
+  ws.clear();
+  partShell(
+    ws,
+    [
+      ["x", 40],
+      ["y", 40],
+      ["hx", 0],
+      ["hy", 0],
+    ],
+    [drawSpriteStmt(ws, 1, selfGet(ws, "x"), selfGet(ws, "y"), 0, 1)],
+  );
+}
+
+export function loadChasePelletPartBlocks(workspace: Blockly.WorkspaceSvg): void {
+  const ws = workspace;
+  ws.clear();
+  partShell(
+    ws,
+    [
+      ["x", 200],
+      ["y", 40],
+      ["taken", 0],
+      ["hx", 0],
+      ["hy", 0],
+    ],
+    [ifStmt(ws, selfGet(ws, "taken"), [], [drawSpriteStmt(ws, 2, selfGet(ws, "x"), selfGet(ws, "y"), 0, 0)])],
+  );
+}
+
+export function loadChaseMainSceneBlocks(
+  workspace: Blockly.WorkspaceSvg,
+  opts: { ghostSpeed: number },
+): void {
+  const ws = workspace;
+  ws.clear();
+  const gs = opts.ghostSpeed;
+  sceneShell(
+    ws,
+    [
+      ["pac", "Pac"],
+      ["ghost", "Ghost"],
+      ["pellet", "Pellet"],
+    ],
+    [
+      paletteStmt(ws, false, 0, 1, 15),
+      paletteStmt(ws, true, 0, 1, 40),
+      paletteStmt(ws, true, 1, 1, 22),
+    ],
+    [
+      behaviorCall(ws, "Pac", "pac"),
+      ifStmt(
+        ws,
+        instCompare(ws, "ghost", "x", ">", "pac", "x"),
+        [instSub(ws, "ghost", "x", gs)],
+        [instAdd(ws, "ghost", "x", gs)],
+      ),
+      ifStmt(
+        ws,
+        instCompare(ws, "ghost", "y", ">", "pac", "y"),
+        [instSub(ws, "ghost", "y", gs)],
+        [instAdd(ws, "ghost", "y", gs)],
+      ),
+      behaviorCall(ws, "Ghost", "ghost"),
+      behaviorCall(ws, "Pellet", "pellet"),
+      ifStmt(ws, instGet(ws, "pellet", "taken"), [], [
+        overlapXStmt(ws, "pac", "pellet", [
+          instSet(ws, "pellet", "taken", 1),
+          playToneStmt(ws, 0, 24, 4),
+        ]),
+      ]),
+      overlapXStmt(ws, "pac", "ghost", [
+        instSet(ws, "pac", "x", 120),
+        instSet(ws, "pac", "y", 120),
+        instSet(ws, "ghost", "x", 40),
+        instSet(ws, "ghost", "y", 40),
+        playToneStmt(ws, 1, 8, 12),
       ]),
     ],
   );

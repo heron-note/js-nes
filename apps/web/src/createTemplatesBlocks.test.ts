@@ -513,3 +513,130 @@ describe("shmup のブロック種（Phase C）", () => {
     120_000,
   );
 });
+
+function pacCode(speed: number): string {
+  return [
+    "field x = 120;",
+    "field y = 120;",
+    "field hx = 0;",
+    "field hy = 0;",
+    "field hit = 0;",
+    "",
+    "behavior move(self) {",
+    `  if (btn.right) { self.x += ${speed}; }`,
+    `  if (btn.left) { self.x -= ${speed}; }`,
+    `  if (btn.up) { self.y -= ${speed}; }`,
+    `  if (btn.down) { self.y += ${speed}; }`,
+    "  if (self.x < 24) { self.x = 24; }",
+    "  if (self.x > 224) { self.x = 224; }",
+    "  if (self.y < 24) { self.y = 24; }",
+    "  if (self.y > 200) { self.y = 200; }",
+    "  drawSprite(0, self.x, self.y, 0, 0);",
+    "}",
+  ].join("\n");
+}
+
+const GHOST_CODE = [
+  "field x = 40;",
+  "field y = 40;",
+  "field hx = 0;",
+  "field hy = 0;",
+  "",
+  "behavior move(self) {",
+  "  drawSprite(1, self.x, self.y, 0, 1);",
+  "}",
+].join("\n");
+
+const PELLET_CODE = [
+  "field x = 200;",
+  "field y = 40;",
+  "field taken = 0;",
+  "field hx = 0;",
+  "field hy = 0;",
+  "",
+  "behavior move(self) {",
+  "  if (self.taken) { } else { drawSprite(2, self.x, self.y, 0, 0); }",
+  "}",
+].join("\n");
+
+function chaseMainCode(ghostSpeed: number): string {
+  return [
+    "instance pac: Pac;",
+    "instance ghost: Ghost;",
+    "instance pellet: Pellet;",
+    "",
+    "function init() {",
+    "  setPalette(0, 1, 15, 0, 0);",
+    "  setSpritePalette(0, 1, 40, 0, 0);",
+    "  setSpritePalette(1, 1, 22, 0, 0);",
+    "}",
+    "",
+    "function update() {",
+    "  Pac.move(pac);",
+    `  if (ghost.x > pac.x) { ghost.x -= ${ghostSpeed}; } else { ghost.x += ${ghostSpeed}; }`,
+    `  if (ghost.y > pac.y) { ghost.y -= ${ghostSpeed}; } else { ghost.y += ${ghostSpeed}; }`,
+    "  Ghost.move(ghost);",
+    "  Pellet.move(pellet);",
+    "  if (pellet.taken) { } else {",
+    dslHitNearX("pac", "pellet", ["pellet.taken = 1;", "playTone(0, 24, 4);"]),
+    "  }",
+    dslHitNearX("pac", "ghost", [
+      "pac.x = 120;",
+      "pac.y = 120;",
+      "ghost.x = 40;",
+      "ghost.y = 40;",
+      "playTone(1, 8, 12);",
+    ]),
+    "}",
+  ].join("\n");
+}
+
+describe("chase のブロック種（Phase C）", () => {
+  it(
+    "全キャラ・全シーンにブロックが埋め込まれ、生成コードが従来コードと一致する",
+    () => {
+      const p = buildTemplateProjectV3("chase", { mapperId: 0 });
+
+      for (const id of p.characterOrder) {
+        expect(isEmptyBlockState(p.characters[id]!.behaviorBlocks)).toBe(false);
+      }
+      for (const id of p.sceneOrder) {
+        expect(isEmptyBlockState(p.scenes[id]!.logicBlocks)).toBe(false);
+      }
+
+      expect(norm(charByName(p, "Pac").legacyCode ?? "")).toBe(norm(pacCode(2)));
+      expect(norm(charByName(p, "Ghost").legacyCode ?? "")).toBe(norm(GHOST_CODE));
+      expect(norm(charByName(p, "Pellet").legacyCode ?? "")).toBe(norm(PELLET_CODE));
+      expect(norm(sceneByName(p, "Main").legacyCode ?? "")).toBe(norm(chaseMainCode(1)));
+    },
+    120_000,
+  );
+
+  it(
+    "調整（tuning）もブロック生成コードに反映される",
+    () => {
+      const p = buildTemplateProjectV3("chase", {
+        mapperId: 0,
+        tuning: { speed: "fast", ghost: "fast" },
+      });
+      expect(norm(charByName(p, "Pac").legacyCode ?? "")).toBe(norm(pacCode(3)));
+      expect(norm(sceneByName(p, "Main").legacyCode ?? "")).toBe(norm(chaseMainCode(2)));
+    },
+    120_000,
+  );
+
+  it(
+    "ブロック種入りの chase が NROM ビルド＆コンパイルできる",
+    () => {
+      const v3 = buildTemplateProjectV3("chase", { title: "t", mapperId: 0 });
+      const v2 = projectV3ToV2(v3);
+      const source = buildProjectSource(v2);
+      const assets = buildProjectAssets(v2);
+      const { sequences } = buildProjectSequences(v2);
+      const backgroundTiles = buildBackgroundTilesFromV3(v3);
+      const { rom } = compile(source, { ...assets, sequences, mapperId: 0, backgroundTiles });
+      expect(rom.byteLength).toBeGreaterThan(16);
+    },
+    120_000,
+  );
+});
