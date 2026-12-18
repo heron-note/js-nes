@@ -1,102 +1,117 @@
-# PLAN: MCP で AI がゲームを作れるようにする
+# PLAN: AI に頼むとゲームができる（MCP は裏側）
 
-> **位置づけ**: へろコンを MCP（Model Context Protocol）サーバーとして公開し、
-> AI クライアント（Muse / Cursor 等）がプロジェクト作成・編集・コンパイル・
-> 実行確認までを自律的に回せるようにする構想の設計文書。
-> 2026-12-18 にへろんの問い「mcpでAIがゲームを作れるようにすることは可能？」を受けて作成。
+> **位置づけ**: へろコンに「AI に頼んでゲームを作ってもらう」体験を入れる構想の設計文書。
+> 2026-12-18 にへろんの問い「mcpでAIがゲームを作れるようにすることは可能？」から始まり、
+> 同日夜の方向修正「ローカルはダメ。ユーザは MCP 自体なんのことかわからないし、
+> パソコン持ってない想定が必要」を受けて全面改訂。
 > 実装着手は未決定。本書は判断材料と段階計画を示す。
+
+## 前提（利用者像）
+
+- 利用者はスマホでへろコンを開く。パソコンは持っていない想定。
+- MCP という言葉も、AI クライアントの設定も知らない。
+  「AI に頼む」以上の操作を要求しない。
+- したがってローカル MCP サーバー（利用者 PC で動かす形）は採用しない。
+  AI もコンパイルも実行確認も、全部サーバー側で完結させる。
+
+MCP の位置づけは次の2つに限る。
+
+1. **内部の道具立て**: サーバー側 AI がゲームを作るためのツール群を
+   MCP の形で定義しておくと、AI モデルの差し替えや将来の公開が楽になる。
+   利用者には見えない。
+2. **上級者向けの接続口（任意・後回し）**: リモート MCP エンドポイントを
+   公開すれば、対応 AI アプリから接続できる人もいる。主役ではない。
 
 ## コンセプト
 
-AI が「作る → コンパイルする → 画面を見て確認する → 直す」のループを
-人手を介さず回せることが核。へろコンは部品が揃っているため、このループを
-そのまま MCP ツール群に写せる。
+へろコンの中に AI チャットを置く。利用者はスマホで
+「シューティング作って」「敵をもっと速くして」と頼むだけ。
+サーバー側 AI が「作る → コンパイルする → 画面を見て確認する → 直す」の
+ループを回し、完成したプロジェクトが倉庫（herocon-data）に入って、
+その場で遊べる。あとから Create のブロックで自分でいじることもできる。
 
 - 人間向けの入口は今まで通り Create（ブロック／テンプレート）
-- AI 向けの入口は MCP（DSL コード中心）
-- 成果物は同じ ProjectV3 JSON。AI が作ったプロジェクトを人が開いて
-  ブロックでいじる、逆も可能にする
+- AI 向けの入口はアプリ内チャット（言葉で頼む）
+- 成果物は同じ ProjectV3 JSON
 
 ## 現状の部品（2026-12-18 時点の実コード）
 
-| 部品 | 実体 | MCP での使い道 |
+| 部品 | 実体 | 使い道 |
 |---|---|---|
 | プロジェクトモデル | `apps/web/src/projectV3.ts`（ProjectV3、serialize/parse/validate あり） | ツールの入出力そのもの |
-| テンプレート生成 | `apps/web/src/createTemplates.ts`（`buildTemplateProjectV3`、全6種＋空＋サンプル、調整 tuning 付き） | `create_project` の土台 |
-| ビルド経路 | `projectV3ToV2` → `buildProjectSource/Assets/Sequences` ＋ `buildBackgroundTilesFromV3` → `compile()`（`@js-nes/dsl-compiler`） | `compile_project`。エラーはそのまま AI へ返せる |
-| エミュレータ | `packages/emulator-core`（`Nes.runFrame()`、PPU framebuffer 256×240 RGBA） | `run_frames`＋スクリーンショット（PNG 化して返す） |
-| クラウド保存 | Private リポジトリ `herocon-data` の `projects/*.famijs.json`・`roms/*.nes`（Contents API、docs/08） | AI の成果物を人の倉庫へ置く |
-| DSL 仕様 | `docs/03_DSL_SPEC.md` | MCP リソースとして AI に読ませる |
+| テンプレート生成 | `apps/web/src/createTemplates.ts`（`buildTemplateProjectV3`、全6種＋空＋サンプル、調整 tuning 付き） | AI の出発点。「ゼロから書く」より「テンプレを改造する」が確実 |
+| ビルド経路 | `projectV3ToV2` → `buildProjectSource/Assets/Sequences` ＋ `buildBackgroundTilesFromV3` → `compile()`（`@js-nes/dsl-compiler`） | サーバー側コンパイル。エラーは AI へ返して自己修正させる |
+| エミュレータ | `packages/emulator-core`（`Nes.runFrame()`、PPU framebuffer 256×240 RGBA） | サーバー側で実行し、画面を PNG 化して AI に見せる |
+| クラウド保存 | Private リポジトリ `herocon-data` の `projects/*.famijs.json`・`roms/*.nes`（Contents API、docs/08） | 完成品の置き場。既存の倉庫 UI でそのまま遊べる |
+| DSL 仕様 | `docs/03_DSL_SPEC.md` | AI へのシステムプロンプト素材 |
 
 注意点（実コード由来）:
 
-- テンプレート生成とビルド経路は `apps/web` 内にあり、Blockly
-  （`blocks/blockEditor.ts` 等）を import している。ブロック種の埋め込み自体は
-  DOM ガード済みで Node でも落ちないが、import 時に Blockly が読み込まれる。
-  ヘッドレス実行には後述の切り出しが要る。
+- テンプレート生成とビルド経路は `apps/web` 内にあり、Blockly を
+  import している。サーバー（Vercel Functions 等）で動かすには
+  ヘッドレス核の切り出しが要る（下記 Phase 0）。
 - ビルドの正本は現状 `legacyCode`（キャラ／シーンの DSL コード）。
   docs/09 の原則「正本は構造化データ＋Blockly、コードは中間」とは
-  実装がずれている。MCP 設計はこの現実に合わせる（下記「整合ルール」）。
+  実装がずれている。AI 編集はこの現実に合わせる（下記「整合ルール」）。
 
 ## アーキテクチャ案
 
-### 第1段階: ローカル MCP サーバー（stdio）
+```
+スマホ（へろコン画面）
+  └─ AI チャット UI ──→ サーバー API（Vercel Functions）
+                            ├─ AI モデル API（ツール呼び出し付き）
+                            ├─ ゲーム作成ツール群（MCP 形式で定義）
+                            │    テンプレ生成／コード編集／コンパイル／実行＋画面取得
+                            └─ 保存: 利用者の herocon-data（GitHub Contents API）
+```
 
-リポジトリ内に小さな Node プログラムとして置く（例 `packages/mcp-server`）。
-利用者の PC で動き、AI クライアントが子プロセスとして起動する標準形。
+- AI のツール呼び出しループはサーバー側で回す。利用者には
+  「考え中」「コンパイル中」「画面を確認中」のような進捗と、
+  途中の画面（スクリーンショット）を見せると待ち時間が体験になる。
+- 1回の依頼で数十秒〜数分かかる想定。スマホ画面を閉じても
+  完成したら倉庫に入っている形が望ましい（非同期実行＋完了通知は後続検討）。
 
-- 前提作業（Phase 0）: `apps/web` からヘッドレスで使える核を
-  `packages/create-core`（仮称）へ切り出す。
-  対象: projectV3 / createTemplates（ブロック種埋め込みを除く）/
-  projectBuildV3 / projectBuild / projectBackground / gameKit /
-  templateGraphics / soundSequence。
-  ブロック種の埋め込みは web 側に残し、テンプレート生成時に
-  フックで差し込む形にする（現行の DOM ガード方式の延長）。
-  - 近道として、切り出さずに jsdom を立てて web のコードをそのまま
-    import する手もある。試作の速さは上だが、依存が汚れるので
-    本採用は切り出しを推奨。
-- 保存先はまずローカルファイル（`*.famijs.json`）。へろコンの画面で
-  開く経路（ファイル読み込み／クラウド保存へのアップロード）は既存のまま。
-- 認証は不要（ローカル完結）。
+### 認証と保存
 
-### 第2段階: 実行確認ループの強化
+- 既存の GitHub ログイン（Device Flow＋auth-relay、docs/08）を流用。
+  スマホのブラウザでも Device Flow は完結するが、手順はやや重い。
+  「AI に頼む」入口の敷居を下げるなら、ログインなしで試作 →
+  保存時にログイン、という順序も検討する（試作の置き場が別途要る）。
+- 保存先は利用者自身の `herocon-data`。サーバーは利用者のトークンで書く。
 
-- `run_frames`（入力列を与えて N フレーム実行）とスクリーンショット返却。
-  AI が自分の作った画面を見て直せるようになる。
-- コンパイルエラーの整形（行番号・対象キャラ／シーン名を付ける）。
+### AI モデルの費用（要決定）
 
-### 第3段階: ホスティング版（Streamable HTTP）
+サーバー側で AI を回す以上、モデル API の費用が発生する。選択肢:
 
-Vercel 上に MCP エンドポイントを置き、誰の AI からでも接続できる形。
+1. サービス側負担＋回数制限（例: 1日数回まで無料）。
+   敷居は一番低いが、費用と悪用対策が運営側に来る。
+2. 利用者が自分の API キーを入れる。スマホ利用者には現実的でない。
+3. 有料プランに含める。課金の仕組み自体が未整備。
 
-- 認証: GitHub OAuth（既存の Device Flow＋auth-relay の資産を流用検討）。
-  保存先は利用者自身の `herocon-data` リポジトリ。
-- ここまで来ると「AI に頼むとファミコンソフトが倉庫に入る」体験になる。
-  公開範囲・悪用対策（レート制限、ROM サイズ上限）はこの段階で設計する。
+まずは 1 の小さな上限で試し、実測の費用を見てから決めるのが現実的。
+モデル選定（精度・速度・単価）も実測で決める。
 
-## ツール設計（第1段階の最小セット）
+## ツール設計（サーバー側 AI が使う道具）
 
 | ツール | 入力 | 出力 | 備考 |
 |---|---|---|---|
 | `list_templates` | — | テンプレート一覧（id・名前・調整項目と選択肢） | 調整項目はウィザード定義から生成 |
-| `create_project` | templateId, title, tuning?, mapperId? | projectId とプロジェクト要約 | ブロック種は付けない（コードのみ） |
-| `get_project` | projectId | ProjectV3 JSON（または要約＋対象指定） | 大きいので要約＋部分取得を併設 |
-| `set_character_code` | projectId, characterName, code | 更新結果（検証エラーがあればその場で返す） | DSL としてパース検証してから保存 |
+| `create_project` | templateId, title, tuning?, mapperId? | projectId と要約 | ブロック種は付けない（コードのみ） |
+| `get_project` | projectId | 要約＋対象部分 | 全文は大きいので部分取得を基本に |
+| `set_character_code` | projectId, characterName, code | 検証結果 | DSL としてパース検証してから保存 |
 | `set_scene_code` | projectId, sceneName, code | 同上 | |
-| `add_character` | projectId, name, bitmap（ピクセル配列）, code | 追加結果 | ビットマップは 0–3 スロットの2次元配列で受ける |
-| `set_bitmap` | projectId, bitmapName, pixels, palette? | 更新結果 | 画像ファイル入力は後続（変換は Phase A の資産） |
-| `add_sound` | projectId, name, channel, note, duration / events | 追加結果 | 音階は 0–35 の範囲検証を入れる |
-| `compile_project` | projectId | 成功: ROM サイズ等／失敗: エラー一覧 | ROM 本体はファイルへ書き出しパスを返す |
-| `run_frames` | projectId, frames, inputs?（ボタン列） | スクリーンショット（PNG） | 第2段階 |
-| `save_project` | projectId, path? | 保存先パス | ローカルファイル。第3段階で herocon-data 対応 |
-| `list_projects` | — | 保存済み一覧 | |
+| `add_character` | projectId, name, bitmap（ピクセル配列）, code | 追加結果 | ビットマップは 0–3 スロットの2次元配列 |
+| `set_bitmap` | projectId, bitmapName, pixels, palette? | 更新結果 | |
+| `add_sound` | projectId, name, channel, note, duration / events | 追加結果 | 音階 0–35 の範囲検証 |
+| `compile_project` | projectId | 成功: ROM 情報／失敗: エラー一覧 | エラーは行番号・対象名付きで AI へ |
+| `run_frames` | projectId, frames, inputs? | 画面 PNG | AI の目視確認用。利用者にも見せる |
 
-あわせて MCP リソースとして次を公開し、AI が DSL を書けるようにする。
+AI には次をシステムプロンプト／リソースとして渡す。
 
-- DSL 仕様（docs/03 の要約版。全文は長すぎる可能性があるため
-  「AI 向け DSL リファレンス」を別途起こす）
-- テンプレートの実コード例（6種の生成コード。書き方の見本として最良）
+- AI 向け DSL リファレンス（docs/03 の要約版を別途起こす）
+- テンプレートの実コード例（6種。書き方の見本として最良）
 - 制約一覧（音階 0–35、スプライト数、マッパー別容量の目安など）
+- 進め方の指示（まずテンプレから作り、コンパイルと画面確認を通してから渡す）
 
 ## ブロックとコードの整合ルール（要決定）
 
@@ -106,36 +121,36 @@ AI のコード編集とブロックが食い違うと、人の編集で AI の�
 
 案:
 
-1. **コード編集でブロックを無効化する**（推奨）: MCP がコードを書いた
+1. **コード編集でブロックを無効化する**（推奨）: AI がコードを書いた
    キャラ／シーンの `behaviorBlocks` / `logicBlocks` を空にする。
    人がブロックエディタを開いたときは空（または既定）から始まるが、
    コード自体はビルドに使われ続けるので成果物は壊れない。
    「AI が触った部分はブロック表示に戻らない」ことを UI で示すのが望ましい。
 2. ブロックを残し「コードが新しい」フラグを立てる。UI 側の分岐が増える。
 3. コードからブロックを再生成する（逆変換）。理想だが実装量が大きい。
-   DSL の部分集合（テンプレート相当）なら可能だが、汎用には無理がある。
 
-第1段階は案1とし、将来案3を部分対応する余地を残す。
+まずは案1とし、将来案3を部分対応する余地を残す。
 
 ## 段階計画
 
-- **Phase 0: 核の切り出し** — `packages/create-core` へヘッドレス部を移し、
-  web 側はそれを import する形に。等価性テスト含め既存テスト全通過が条件。
-  （近道の jsdom 方式を取る場合はこの段階を省略できるが、負債になる）
-- **Phase 1: ローカル MCP 最小版** — 上記ツール表のうち
-  list_templates / create_project / get_project / set_*_code /
-  compile_project / save_project。Muse 等の実クライアントで
-  「テンプレートから作って改造してコンパイル」まで通す。
-- **Phase 2: 実行確認** — run_frames＋スクリーンショット、エラー整形、
-  add_character / set_bitmap / add_sound。
-- **Phase 3: ホスティング** — HTTP MCP＋GitHub 認証＋herocon-data 保存。
-  公開可否はこの段階の手前で改めて判断。
+- **Phase 0: 核の切り出し** — `apps/web` からヘッドレス部
+  （projectV3 / createTemplates の生成部 / projectBuild 系 / gameKit /
+  templateGraphics / soundSequence）を `packages/create-core`（仮称）へ移し、
+  web とサーバーの両方から使える形に。既存テスト全通過が条件。
+- **Phase 1: サーバー側ツール群＋AI チャット最小版** —
+  テンプレ作成・コード編集・コンパイル・保存までを通し、
+  スマホ画面から「頼む → 倉庫に入る → 遊べる」を成立させる。
+  費用は回数制限付きで実測する。
+- **Phase 2: 実行確認ループ** — run_frames＋画面 PNG を AI と利用者の
+  両方に見せる。進捗表示、エラー自己修正の精度上げ。
+- **Phase 3（任意）: リモート MCP 公開** — 同じツール群を MCP エンドポイント
+  としても公開し、対応 AI アプリから使えるようにする。主役ではない。
 
 ## 未決事項
 
-- ブロック整合ルールの最終決定（上記案1でよいか）
-- AI 向け DSL リファレンスの粒度（docs/03 全文か要約か）
-- プロジェクトの同定方法（ローカルではファイルパス＝ID で足りるか）
-- ホスティング版をやるかどうか自体（第1〜2段階の手応え次第）
-- 記事化の観点: 「AI にファミコンソフトを作らせた」は note の題材として強い。
-  Phase 1 の時点で実測記事が書ける。
+- AI モデルの選定と費用負担の形（回数制限の数字含む）
+- ログインの敷居（試作はログインなしで許すか）
+- ブロック整合ルールの最終決定（案1でよいか）
+- 非同期実行と完了通知の要否
+- 記事化の観点: 「スマホで頼んだらファミコンソフトができた」は
+  note の題材として強い。Phase 1 の時点で実測記事が書ける。
