@@ -21,6 +21,10 @@ import {
   loadSideScrollMainSceneBlocks,
   loadSideScrollMarioPartBlocks,
   loadSideScrollTitleSceneBlocks,
+  loadShmupAlienPartBlocks,
+  loadShmupBulletPartBlocks,
+  loadShmupMainSceneBlocks,
+  loadShmupShipPartBlocks,
 } from "./blocks/blockEditor.js";
 import { PART_TOOLBOX, SCENE_TOOLBOX } from "./blocks/toolbox.js";
 import {
@@ -34,7 +38,7 @@ import {
   type SoundAsset,
 } from "./projectV3.js";
 import { paintTile, type TilePattern } from "./templateGraphics.js";
-import { dslHeroPlatformerMove, dslHitBox, paintHeroWalkSheet } from "./gameKit.js";
+import { dslHeroPlatformerMove, dslHitBox, dslHitNearX, paintHeroWalkSheet } from "./gameKit.js";
 import { BACKGROUND_TILE_BASE } from "./projectBackground.js";
 
 export type CreateTemplateId =
@@ -369,29 +373,10 @@ function seedStarterBlocks(project: ProjectV3): void {
 
 /**
  * 粗い X 近接（幅 16）。分岐が長いシーン向け。
- * a に hit/hx、b に hx が必要。
+ * a に hit/hx、b に hx が必要。実体は gameKit の dslHitNearX（ブロック生成と共用）。
  */
 function hitNearX(a: string, b: string, thenLines: string[]): string {
-  const body = thenLines.map((l) => `    ${l}`).join("\n");
-  return [
-    `  ${b}.hx = ${b}.x;`,
-    `  ${b}.hx += 16;`,
-    `  ${a}.hit = 0;`,
-    `  if (${a}.x > ${b}.x) {`,
-    `    if (${a}.x < ${b}.hx) { ${a}.hit = 1; }`,
-    `  } else {`,
-    `    if (${a}.x < ${b}.x) {`,
-    `      ${a}.hx = ${a}.x;`,
-    `      ${a}.hx += 16;`,
-    `      if (${b}.x < ${a}.hx) { ${a}.hit = 1; }`,
-    `    } else {`,
-    `      ${a}.hit = 1;`,
-    `    }`,
-    `  }`,
-    `  if (${a}.hit) {`,
-    body,
-    `  }`,
-  ].join("\n");
+  return dslHitNearX(a, b, thenLines);
 }
 
 function buildEmpty(opts: BuildOpts): ProjectV3 {
@@ -923,7 +908,7 @@ function buildShmup(opts: BuildOpts): ProjectV3 {
     "      bullet.active = 1;",
     "      bullet.x = ship.x;",
     "      bullet.y = ship.y;",
-    "      playTone(0, 40, 4);",
+    "      playTone(0, 35, 4);",
     "    }",
     "  }",
     "  Bullet.move(bullet);",
@@ -943,7 +928,56 @@ function buildShmup(opts: BuildOpts): ProjectV3 {
   place(project, "Ship", 120, 200);
   place(project, "Bullet", 0, 0);
   place(project, "Alien", 80, 20);
+  seedShmupBlocks(project, opts);
   return project;
+}
+
+/**
+ * shmup のキャラ／シーンへブロックの種を埋め込む（seedPlatformerBlocks と同方式）。
+ * 生成コードが従来の legacyCode と一致することは createTemplatesBlocks.test.ts で検証する。
+ */
+function seedShmupBlocks(project: ProjectV3, opts: BuildOpts): void {
+  if (typeof document === "undefined") return;
+  try {
+    const shipSpeed = tuneNum(opts, "speed", { slow: 1, normal: 2, fast: 3 }, 2);
+    const bulletSpeed = tuneNum(opts, "bullet", { slow: 3, normal: 4, fast: 6 }, 4);
+    const enemyFall = tuneNum(opts, "enemy", { normal: 1, fast: 2 }, 1);
+    for (const id of project.characterOrder) {
+      const ch = project.characters[id]!;
+      if (ch.name === "Ship") {
+        const c = capturePartBlockState(
+          (ws) => loadShmupShipPartBlocks(ws, { shipSpeed }),
+          PART_TOOLBOX,
+        );
+        ch.behaviorBlocks = c.blocks;
+        ch.legacyCode = c.code;
+      } else if (ch.name === "Bullet") {
+        const c = capturePartBlockState(
+          (ws) => loadShmupBulletPartBlocks(ws, { bulletSpeed }),
+          PART_TOOLBOX,
+        );
+        ch.behaviorBlocks = c.blocks;
+        ch.legacyCode = c.code;
+      } else if (ch.name === "Alien") {
+        const c = capturePartBlockState(
+          (ws) => loadShmupAlienPartBlocks(ws, { enemyFall }),
+          PART_TOOLBOX,
+        );
+        ch.behaviorBlocks = c.blocks;
+        ch.legacyCode = c.code;
+      }
+    }
+    for (const id of project.sceneOrder) {
+      const sc = project.scenes[id]!;
+      if (sc.name === "Main") {
+        const c = captureSceneBlockState(loadShmupMainSceneBlocks, SCENE_TOOLBOX);
+        sc.logicBlocks = c.blocks;
+        sc.legacyCode = c.code;
+      }
+    }
+  } catch {
+    // テスト環境など DOM 不完全時は legacyCode のままにする
+  }
 }
 
 function buildFighter(opts: BuildOpts): ProjectV3 {

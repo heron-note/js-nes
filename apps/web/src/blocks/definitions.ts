@@ -358,6 +358,24 @@ export function defineFamiJsBlocks(): void {
       },
     },
 
+    fjs_on_overlap_x: {
+      init(this: Blockly.Block) {
+        this.appendDummyInput()
+          .appendField("横に重なったら")
+          .appendField(new Blockly.FieldTextInput("hero"), "A")
+          .appendField("と")
+          .appendField(new Blockly.FieldTextInput("enemy"), "B")
+          .appendField("（判定幅16）");
+        this.appendStatementInput("DO").appendField("する");
+        this.setPreviousStatement(true, null);
+        this.setNextStatement(true, null);
+        this.setColour(COLOR_CONTROL);
+        this.setTooltip(
+          "横方向だけの近接判定（縦は見ない）。両インスタンスに x と作業用 hx、A 側に hit フィールドが必要",
+        );
+      },
+    },
+
     fjs_number: {
       init(this: Blockly.Block) {
         this.appendDummyInput().appendField(new Blockly.FieldNumber(0, 0, 255, 1), "VALUE");

@@ -14,7 +14,7 @@ import {
 } from "./blocks/blockEditor.js";
 import { PART_TOOLBOX } from "./blocks/toolbox.js";
 import { buildTemplateProjectV3 } from "./createTemplates.js";
-import { dslHeroPlatformerMove, dslHitBox } from "./gameKit.js";
+import { dslHeroPlatformerMove, dslHitBox, dslHitNearX } from "./gameKit.js";
 import { buildProjectAssets, buildProjectSequences, buildProjectSource } from "./projectBuild.js";
 import { buildBackgroundTilesFromV3 } from "./projectBackground.js";
 import { projectV3ToV2 } from "./projectBuildV3.js";
@@ -356,6 +356,152 @@ describe("side_scroll のブロック種（Phase C）", () => {
     "ブロック種入りの side_scroll が NROM ビルド＆コンパイルできる",
     () => {
       const v3 = buildTemplateProjectV3("side_scroll", { title: "t", mapperId: 0 });
+      const v2 = projectV3ToV2(v3);
+      const source = buildProjectSource(v2);
+      const assets = buildProjectAssets(v2);
+      const { sequences } = buildProjectSequences(v2);
+      const backgroundTiles = buildBackgroundTilesFromV3(v3);
+      const { rom } = compile(source, { ...assets, sequences, mapperId: 0, backgroundTiles });
+      expect(rom.byteLength).toBeGreaterThan(16);
+    },
+    120_000,
+  );
+});
+
+function shipCode(speed: number): string {
+  return [
+    "field x = 120;",
+    "field y = 200;",
+    "field hx = 0;",
+    "field hy = 0;",
+    "field hit = 0;",
+    "",
+    "behavior move(self) {",
+    `  if (btn.left) { self.x -= ${speed}; }`,
+    `  if (btn.right) { self.x += ${speed}; }`,
+    `  if (btn.up) { self.y -= ${speed}; }`,
+    `  if (btn.down) { self.y += ${speed}; }`,
+    "  if (self.x < 8) { self.x = 8; }",
+    "  if (self.x > 240) { self.x = 240; }",
+    "  if (self.y < 16) { self.y = 16; }",
+    "  if (self.y > 220) { self.y = 220; }",
+    "  drawSprite(0, self.x, self.y, 0, 0);",
+    "}",
+  ].join("\n");
+}
+
+function bulletCode(speed: number): string {
+  return [
+    "field x = 0;",
+    "field y = 0;",
+    "field active = 0;",
+    "field hx = 0;",
+    "field hy = 0;",
+    "field hit = 0;",
+    "",
+    "behavior move(self) {",
+    "  if (self.active) {",
+    `    self.y -= ${speed};`,
+    "    if (self.y < 8) { self.active = 0; }",
+    "    drawSprite(1, self.x, self.y, 0, 0);",
+    "  }",
+    "}",
+  ].join("\n");
+}
+
+function alienCode(fall: number): string {
+  return [
+    "field x = 80;",
+    "field y = 20;",
+    "field goingRight = 1;",
+    "field hx = 0;",
+    "field hy = 0;",
+    "",
+    "behavior move(self) {",
+    `  self.y += ${fall};`,
+    "  if (self.goingRight) { self.x += 1; } else { self.x -= 1; }",
+    "  if (self.x > 200) { self.goingRight = 0; }",
+    "  if (self.x < 40) { self.goingRight = 1; }",
+    "  if (self.y > 220) { self.y = 10; self.x = 80; }",
+    "  drawSprite(2, self.x, self.y, 0, 1);",
+    "}",
+  ].join("\n");
+}
+
+const SHMUP_MAIN_CODE = [
+  "instance ship: Ship;",
+  "instance bullet: Bullet;",
+  "instance alien: Alien;",
+  "",
+  "function init() {",
+  "  setPalette(0, 1, 12, 0, 0);",
+  "  setSpritePalette(0, 1, 34, 0, 0);",
+  "  setSpritePalette(1, 1, 22, 0, 0);",
+  "}",
+  "",
+  "function update() {",
+  "  Ship.move(ship);",
+  "  if (btn.a_just_pressed) {",
+  "    if (bullet.active) { } else {",
+  "      bullet.active = 1;",
+  "      bullet.x = ship.x;",
+  "      bullet.y = ship.y;",
+  "      playTone(0, 35, 4);",
+  "    }",
+  "  }",
+  "  Bullet.move(bullet);",
+  "  Alien.move(alien);",
+  "  if (bullet.active) {",
+  dslHitNearX("bullet", "alien", [
+    "alien.y = 10;",
+    "alien.x = 160;",
+    "bullet.active = 0;",
+    "playTone(1, 12, 8);",
+  ]),
+  "  }",
+  dslHitNearX("ship", "alien", ["ship.x = 120;", "ship.y = 200;", "alien.y = 20;"]),
+  "}",
+].join("\n");
+
+describe("shmup のブロック種（Phase C）", () => {
+  it(
+    "全キャラ・全シーンにブロックが埋め込まれ、生成コードが従来コードと一致する",
+    () => {
+      const p = buildTemplateProjectV3("shmup", { mapperId: 0 });
+
+      for (const id of p.characterOrder) {
+        expect(isEmptyBlockState(p.characters[id]!.behaviorBlocks)).toBe(false);
+      }
+      for (const id of p.sceneOrder) {
+        expect(isEmptyBlockState(p.scenes[id]!.logicBlocks)).toBe(false);
+      }
+
+      expect(norm(charByName(p, "Ship").legacyCode ?? "")).toBe(norm(shipCode(2)));
+      expect(norm(charByName(p, "Bullet").legacyCode ?? "")).toBe(norm(bulletCode(4)));
+      expect(norm(charByName(p, "Alien").legacyCode ?? "")).toBe(norm(alienCode(1)));
+      expect(norm(sceneByName(p, "Main").legacyCode ?? "")).toBe(norm(SHMUP_MAIN_CODE));
+    },
+    120_000,
+  );
+
+  it(
+    "調整（tuning）もブロック生成コードに反映される",
+    () => {
+      const p = buildTemplateProjectV3("shmup", {
+        mapperId: 0,
+        tuning: { speed: "fast", bullet: "fast", enemy: "fast" },
+      });
+      expect(norm(charByName(p, "Ship").legacyCode ?? "")).toBe(norm(shipCode(3)));
+      expect(norm(charByName(p, "Bullet").legacyCode ?? "")).toBe(norm(bulletCode(6)));
+      expect(norm(charByName(p, "Alien").legacyCode ?? "")).toBe(norm(alienCode(2)));
+    },
+    120_000,
+  );
+
+  it(
+    "ブロック種入りの shmup が NROM ビルド＆コンパイルできる",
+    () => {
+      const v3 = buildTemplateProjectV3("shmup", { title: "t", mapperId: 0 });
       const v2 = projectV3ToV2(v3);
       const source = buildProjectSource(v2);
       const assets = buildProjectAssets(v2);

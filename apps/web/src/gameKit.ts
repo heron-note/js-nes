@@ -49,6 +49,30 @@ export function dslHitBox(
   ].join("\n");
 }
 
+/** 横方向のみの近接（幅16）。a に hit/hx、b に hx が必要。 */
+export function dslHitNearX(a: string, b: string, thenLines: string[]): string {
+  const body = thenLines.map((l) => `    ${l}`).join("\n");
+  return [
+    `  ${b}.hx = ${b}.x;`,
+    `  ${b}.hx += 16;`,
+    `  ${a}.hit = 0;`,
+    `  if (${a}.x > ${b}.x) {`,
+    `    if (${a}.x < ${b}.hx) { ${a}.hit = 1; }`,
+    `  } else {`,
+    `    if (${a}.x < ${b}.x) {`,
+    `      ${a}.hx = ${a}.x;`,
+    `      ${a}.hx += 16;`,
+    `      if (${b}.x < ${a}.hx) { ${a}.hit = 1; }`,
+    `    } else {`,
+    `      ${a}.hit = 1;`,
+    `    }`,
+    `  }`,
+    `  if (${a}.hit) {`,
+    body,
+    `  }`,
+  ].join("\n");
+}
+
 /**
  * 右向き立ち/歩きの 2 タイル。左向きは drawSpriteFlip(..., 1) で水平反転。
  * pixels は最低 128（tileW=2）。

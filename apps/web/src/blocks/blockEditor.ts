@@ -607,6 +607,34 @@ function overlapStmt(
   return b;
 }
 
+function overlapXStmt(
+  ws: Blockly.WorkspaceSvg,
+  a: string,
+  bName: string,
+  body: Blockly.Block[],
+): Blockly.Block {
+  const b = newBlock(ws, "fjs_on_overlap_x");
+  b.setFieldValue(a, "A");
+  b.setFieldValue(bName, "B");
+  if (body.length > 0) plugStatement(b, "DO", stack(...body));
+  return b;
+}
+
+/** instance.field = srcInstance.srcField; */
+function instSetFrom(
+  ws: Blockly.WorkspaceSvg,
+  instance: string,
+  field: string,
+  srcInstance: string,
+  srcField: string,
+): Blockly.Block {
+  const b = newBlock(ws, "fjs_instance_field_set");
+  b.setFieldValue(instance, "INSTANCE");
+  b.setFieldValue(field, "FIELD");
+  plugValue(b, "VALUE", instGet(ws, srcInstance, srcField));
+  return b;
+}
+
 /** インスタンス群＋init/update を1シーン分組み立てる。呼び出し側で先に workspace.clear() すること。 */
 function sceneShell(
   ws: Blockly.WorkspaceSvg,
@@ -853,6 +881,136 @@ export function loadSideScrollClearSceneBlocks(workspace: Blockly.WorkspaceSvg):
     [
       behaviorCall(ws, "Mario", "clearMario"),
       ifStmt(ws, btnCond(ws, "start", "just"), [gotoSceneStmt(ws, "Title")]),
+    ],
+  );
+}
+
+/** shmup テンプレ「Ship」相当のブロック（十字キー移動＋画面端クランプ）。 */
+export function loadShmupShipPartBlocks(
+  workspace: Blockly.WorkspaceSvg,
+  opts: { shipSpeed: number },
+): void {
+  const ws = workspace;
+  ws.clear();
+  const sp = opts.shipSpeed;
+  partShell(
+    ws,
+    [
+      ["x", 120],
+      ["y", 200],
+      ["hx", 0],
+      ["hy", 0],
+      ["hit", 0],
+    ],
+    [
+      ifStmt(ws, btnCond(ws, "left", "held"), [selfSub(ws, "x", sp)]),
+      ifStmt(ws, btnCond(ws, "right", "held"), [selfAdd(ws, "x", sp)]),
+      ifStmt(ws, btnCond(ws, "up", "held"), [selfSub(ws, "y", sp)]),
+      ifStmt(ws, btnCond(ws, "down", "held"), [selfAdd(ws, "y", sp)]),
+      ifStmt(ws, selfCompare(ws, "x", "<", 8), [selfSet(ws, "x", 8)]),
+      ifStmt(ws, selfCompare(ws, "x", ">", 240), [selfSet(ws, "x", 240)]),
+      ifStmt(ws, selfCompare(ws, "y", "<", 16), [selfSet(ws, "y", 16)]),
+      ifStmt(ws, selfCompare(ws, "y", ">", 220), [selfSet(ws, "y", 220)]),
+      drawSpriteStmt(ws, 0, selfGet(ws, "x"), selfGet(ws, "y"), 0, 0),
+    ],
+  );
+}
+
+/** shmup テンプレ「Bullet」相当のブロック（発射中だけ上へ進む）。 */
+export function loadShmupBulletPartBlocks(
+  workspace: Blockly.WorkspaceSvg,
+  opts: { bulletSpeed: number },
+): void {
+  const ws = workspace;
+  ws.clear();
+  partShell(
+    ws,
+    [
+      ["x", 0],
+      ["y", 0],
+      ["active", 0],
+      ["hx", 0],
+      ["hy", 0],
+      ["hit", 0],
+    ],
+    [
+      ifStmt(ws, selfGet(ws, "active"), [
+        selfSub(ws, "y", opts.bulletSpeed),
+        ifStmt(ws, selfCompare(ws, "y", "<", 8), [selfSet(ws, "active", 0)]),
+        drawSpriteStmt(ws, 1, selfGet(ws, "x"), selfGet(ws, "y"), 0, 0),
+      ]),
+    ],
+  );
+}
+
+/** shmup テンプレ「Alien」相当のブロック（落ちながら左右往復）。 */
+export function loadShmupAlienPartBlocks(
+  workspace: Blockly.WorkspaceSvg,
+  opts: { enemyFall: number },
+): void {
+  const ws = workspace;
+  ws.clear();
+  partShell(
+    ws,
+    [
+      ["x", 80],
+      ["y", 20],
+      ["goingRight", 1],
+      ["hx", 0],
+      ["hy", 0],
+    ],
+    [
+      selfAdd(ws, "y", opts.enemyFall),
+      ifStmt(ws, selfGet(ws, "goingRight"), [selfAdd(ws, "x", 1)], [selfSub(ws, "x", 1)]),
+      ifStmt(ws, selfCompare(ws, "x", ">", 200), [selfSet(ws, "goingRight", 0)]),
+      ifStmt(ws, selfCompare(ws, "x", "<", 40), [selfSet(ws, "goingRight", 1)]),
+      ifStmt(ws, selfCompare(ws, "y", ">", 220), [selfSet(ws, "y", 10), selfSet(ws, "x", 80)]),
+      drawSpriteStmt(ws, 2, selfGet(ws, "x"), selfGet(ws, "y"), 0, 1),
+    ],
+  );
+}
+
+/** shmup テンプレ「Main」シーン相当のブロック。 */
+export function loadShmupMainSceneBlocks(workspace: Blockly.WorkspaceSvg): void {
+  const ws = workspace;
+  ws.clear();
+  sceneShell(
+    ws,
+    [
+      ["ship", "Ship"],
+      ["bullet", "Bullet"],
+      ["alien", "Alien"],
+    ],
+    [
+      paletteStmt(ws, false, 0, 1, 12),
+      paletteStmt(ws, true, 0, 1, 34),
+      paletteStmt(ws, true, 1, 1, 22),
+    ],
+    [
+      behaviorCall(ws, "Ship", "ship"),
+      ifStmt(ws, btnCond(ws, "a", "just"), [
+        ifStmt(ws, instGet(ws, "bullet", "active"), [], [
+          instSet(ws, "bullet", "active", 1),
+          instSetFrom(ws, "bullet", "x", "ship", "x"),
+          instSetFrom(ws, "bullet", "y", "ship", "y"),
+          playToneStmt(ws, 0, 35, 4),
+        ]),
+      ]),
+      behaviorCall(ws, "Bullet", "bullet"),
+      behaviorCall(ws, "Alien", "alien"),
+      ifStmt(ws, instGet(ws, "bullet", "active"), [
+        overlapXStmt(ws, "bullet", "alien", [
+          instSet(ws, "alien", "y", 10),
+          instSet(ws, "alien", "x", 160),
+          instSet(ws, "bullet", "active", 0),
+          playToneStmt(ws, 1, 12, 8),
+        ]),
+      ]),
+      overlapXStmt(ws, "ship", "alien", [
+        instSet(ws, "ship", "x", 120),
+        instSet(ws, "ship", "y", 200),
+        instSet(ws, "alien", "y", 20),
+      ]),
     ],
   );
 }

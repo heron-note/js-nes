@@ -183,7 +183,11 @@ export const SCENE_TOOLBOX = {
       kind: "category",
       name: "条件分岐",
       colour: "260",
-      contents: [{ kind: "block", type: "fjs_if" }, { kind: "block", type: "fjs_on_overlap" }],
+      contents: [
+        { kind: "block", type: "fjs_if" },
+        { kind: "block", type: "fjs_on_overlap" },
+        { kind: "block", type: "fjs_on_overlap_x" },
+      ],
     },
     {
       kind: "category",
