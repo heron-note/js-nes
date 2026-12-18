@@ -667,6 +667,21 @@ function instCompare(
   return b;
 }
 
+/** instance.field OP num */
+function instCompareNum(
+  ws: Blockly.WorkspaceSvg,
+  instance: string,
+  field: string,
+  op: string,
+  num: number,
+): Blockly.Block {
+  const b = newBlock(ws, "fjs_compare_expr");
+  b.setFieldValue(op, "OP");
+  plugValue(b, "LEFT", instGet(ws, instance, field));
+  plugValue(b, "RIGHT", numBlock(ws, num));
+  return b;
+}
+
 /** インスタンス群＋init/update を1シーン分組み立てる。呼び出し側で先に workspace.clear() すること。 */
 function sceneShell(
   ws: Blockly.WorkspaceSvg,
@@ -1238,6 +1253,144 @@ export function loadRpgMainSceneBlocks(workspace: Blockly.WorkspaceSvg): void {
       overlapXStmt(ws, "hero", "npc", [
         instSet(ws, "npc", "talk", 1),
         playToneStmt(ws, 0, 32, 10),
+      ]),
+    ],
+  );
+}
+
+/**
+ * fighter テンプレのブロック種（Phase C 第6弾・最終）。
+ * 生成コードが従来の legacyCode と一致することは createTemplatesBlocks.test.ts で検証する。
+ */
+export function loadFighter1PartBlocks(
+  workspace: Blockly.WorkspaceSvg,
+  opts: { hp: number },
+): void {
+  const ws = workspace;
+  ws.clear();
+  partShell(
+    ws,
+    [
+      ["x", 60],
+      ["y", 180],
+      ["hp", opts.hp],
+      ["punch", 0],
+      ["hx", 0],
+      ["hy", 0],
+      ["hit", 0],
+    ],
+    [
+      ifStmt(ws, btnCond(ws, "right", "held"), [selfAdd(ws, "x", 2)]),
+      ifStmt(ws, btnCond(ws, "left", "held"), [selfSub(ws, "x", 2)]),
+      ifStmt(ws, btnCond(ws, "a", "just"), [selfSet(ws, "punch", 8), playToneStmt(ws, 0, 20, 4)]),
+      ifStmt(ws, selfCompare(ws, "punch", ">", 0), [selfSub(ws, "punch", 1)]),
+      ifStmt(ws, selfCompare(ws, "x", "<", 16), [selfSet(ws, "x", 16)]),
+      ifStmt(ws, selfCompare(ws, "x", ">", 200), [selfSet(ws, "x", 200)]),
+      drawSpriteStmt(ws, 0, selfGet(ws, "x"), selfGet(ws, "y"), 0, 0),
+    ],
+  );
+}
+
+export function loadFighter2PartBlocks(
+  workspace: Blockly.WorkspaceSvg,
+  opts: { hp: number },
+): void {
+  const ws = workspace;
+  ws.clear();
+  partShell(
+    ws,
+    [
+      ["x", 180],
+      ["y", 180],
+      ["hp", opts.hp],
+      ["punch", 0],
+      ["cool", 0],
+      ["hx", 0],
+      ["hy", 0],
+      ["hit", 0],
+    ],
+    [
+      ifStmt(ws, selfCompare(ws, "cool", ">", 0), [selfSub(ws, "cool", 1)]),
+      ifStmt(ws, selfCompare(ws, "punch", ">", 0), [selfSub(ws, "punch", 1)]),
+      drawSpriteStmt(ws, 1, selfGet(ws, "x"), selfGet(ws, "y"), 0, 1),
+    ],
+  );
+}
+
+export function loadFighterMainSceneBlocks(
+  workspace: Blockly.WorkspaceSvg,
+  opts: { hp: number },
+): void {
+  const ws = workspace;
+  ws.clear();
+  const hp = opts.hp;
+  sceneShell(
+    ws,
+    [
+      ["p1", "Fighter1"],
+      ["p2", "Fighter2"],
+    ],
+    [
+      paletteStmt(ws, false, 0, 1, 33),
+      paletteStmt(ws, true, 0, 1, 34),
+      paletteStmt(ws, true, 1, 1, 22),
+    ],
+    [
+      behaviorCall(ws, "Fighter1", "p1"),
+      ifStmt(
+        ws,
+        instCompare(ws, "p2", "x", ">", "p1", "x"),
+        [instSub(ws, "p2", "x", 1)],
+        [instAdd(ws, "p2", "x", 1)],
+      ),
+      ifStmt(ws, instGet(ws, "p2", "cool"), [], [
+        instSetFrom(ws, "p1", "hx", "p1", "x"),
+        instAdd(ws, "p1", "hx", 20),
+        instSetFrom(ws, "p2", "hx", "p2", "x"),
+        instAdd(ws, "p2", "hx", 20),
+        ifStmt(
+          ws,
+          instCompare(ws, "p2", "x", ">", "p1", "x"),
+          [
+            ifStmt(ws, instCompare(ws, "p2", "x", "<", "p1", "hx"), [
+              instSet(ws, "p2", "punch", 8),
+              instSet(ws, "p2", "cool", 40),
+            ]),
+          ],
+          [
+            ifStmt(ws, instCompare(ws, "p1", "x", "<", "p2", "hx"), [
+              instSet(ws, "p2", "punch", 8),
+              instSet(ws, "p2", "cool", 40),
+            ]),
+          ],
+        ),
+      ]),
+      behaviorCall(ws, "Fighter2", "p2"),
+      ifStmt(ws, instCompareNum(ws, "p1", "punch", ">", 0), [
+        overlapXStmt(ws, "p1", "p2", [
+          instSub(ws, "p2", "hp", 1),
+          instSet(ws, "p1", "punch", 0),
+          playToneStmt(ws, 1, 10, 6),
+        ]),
+      ]),
+      ifStmt(ws, instCompareNum(ws, "p2", "punch", ">", 0), [
+        overlapXStmt(ws, "p2", "p1", [
+          instSub(ws, "p1", "hp", 1),
+          instSet(ws, "p2", "punch", 0),
+          playToneStmt(ws, 1, 10, 6),
+        ]),
+      ]),
+      ifStmt(ws, instCompareNum(ws, "p1", "hp", "<", 1), [
+        instSet(ws, "p1", "x", 60),
+        instSet(ws, "p1", "hp", hp),
+        instSet(ws, "p2", "x", 180),
+        instSet(ws, "p2", "hp", hp),
+      ]),
+      ifStmt(ws, instCompareNum(ws, "p2", "hp", "<", 1), [
+        instSet(ws, "p1", "x", 60),
+        instSet(ws, "p1", "hp", hp),
+        instSet(ws, "p2", "x", 180),
+        instSet(ws, "p2", "hp", hp),
       ]),
     ],
   );

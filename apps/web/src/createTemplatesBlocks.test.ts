@@ -743,3 +743,132 @@ describe("rpg のブロック種（Phase C）", () => {
     120_000,
   );
 });
+
+function fighter1Code(hp: number): string {
+  return [
+    "field x = 60;",
+    "field y = 180;",
+    `field hp = ${hp};`,
+    "field punch = 0;",
+    "field hx = 0;",
+    "field hy = 0;",
+    "field hit = 0;",
+    "",
+    "behavior move(self) {",
+    "  if (btn.right) { self.x += 2; }",
+    "  if (btn.left) { self.x -= 2; }",
+    "  if (btn.a_just_pressed) { self.punch = 8; playTone(0, 20, 4); }",
+    "  if (self.punch > 0) { self.punch -= 1; }",
+    "  if (self.x < 16) { self.x = 16; }",
+    "  if (self.x > 200) { self.x = 200; }",
+    "  drawSprite(0, self.x, self.y, 0, 0);",
+    "}",
+  ].join("\n");
+}
+
+function fighter2Code(hp: number): string {
+  return [
+    "field x = 180;",
+    "field y = 180;",
+    `field hp = ${hp};`,
+    "field punch = 0;",
+    "field cool = 0;",
+    "field hx = 0;",
+    "field hy = 0;",
+    "field hit = 0;",
+    "",
+    "behavior move(self) {",
+    "  if (self.cool > 0) { self.cool -= 1; }",
+    "  if (self.punch > 0) { self.punch -= 1; }",
+    "  drawSprite(1, self.x, self.y, 0, 1);",
+    "}",
+  ].join("\n");
+}
+
+function fighterMainCode(hp: number): string {
+  return [
+    "instance p1: Fighter1;",
+    "instance p2: Fighter2;",
+    "",
+    "function init() {",
+    "  setPalette(0, 1, 33, 0, 0);",
+    "  setSpritePalette(0, 1, 34, 0, 0);",
+    "  setSpritePalette(1, 1, 22, 0, 0);",
+    "}",
+    "",
+    "function update() {",
+    "  Fighter1.move(p1);",
+    "  if (p2.x > p1.x) { p2.x -= 1; } else { p2.x += 1; }",
+    "  if (p2.cool) { } else {",
+    "    p1.hx = p1.x;",
+    "    p1.hx += 20;",
+    "    p2.hx = p2.x;",
+    "    p2.hx += 20;",
+    "    if (p2.x > p1.x) {",
+    "      if (p2.x < p1.hx) { p2.punch = 8; p2.cool = 40; }",
+    "    } else {",
+    "      if (p1.x < p2.hx) { p2.punch = 8; p2.cool = 40; }",
+    "    }",
+    "  }",
+    "  Fighter2.move(p2);",
+    "  if (p1.punch > 0) {",
+    dslHitNearX("p1", "p2", ["p2.hp -= 1;", "p1.punch = 0;", "playTone(1, 10, 6);"]),
+    "  }",
+    "  if (p2.punch > 0) {",
+    dslHitNearX("p2", "p1", ["p1.hp -= 1;", "p2.punch = 0;", "playTone(1, 10, 6);"]),
+    "  }",
+    `  if (p1.hp < 1) { p1.x = 60; p1.hp = ${hp}; p2.x = 180; p2.hp = ${hp}; }`,
+    `  if (p2.hp < 1) { p1.x = 60; p1.hp = ${hp}; p2.x = 180; p2.hp = ${hp}; }`,
+    "}",
+  ].join("\n");
+}
+
+describe("fighter のブロック種（Phase C）", () => {
+  it(
+    "全キャラ・全シーンにブロックが埋め込まれ、生成コードが従来コードと一致する",
+    () => {
+      const p = buildTemplateProjectV3("fighter", { mapperId: 0 });
+
+      for (const id of p.characterOrder) {
+        expect(isEmptyBlockState(p.characters[id]!.behaviorBlocks)).toBe(false);
+      }
+      for (const id of p.sceneOrder) {
+        expect(isEmptyBlockState(p.scenes[id]!.logicBlocks)).toBe(false);
+      }
+
+      expect(norm(charByName(p, "Fighter1").legacyCode ?? "")).toBe(norm(fighter1Code(5)));
+      expect(norm(charByName(p, "Fighter2").legacyCode ?? "")).toBe(norm(fighter2Code(5)));
+      expect(norm(sceneByName(p, "Main").legacyCode ?? "")).toBe(norm(fighterMainCode(5)));
+    },
+    120_000,
+  );
+
+  it(
+    "調整（tuning）もブロック生成コードに反映される",
+    () => {
+      const p = buildTemplateProjectV3("fighter", {
+        mapperId: 0,
+        tuning: { hp: "high" },
+      });
+      expect(norm(charByName(p, "Fighter1").legacyCode ?? "")).toBe(norm(fighter1Code(8)));
+      expect(norm(charByName(p, "Fighter2").legacyCode ?? "")).toBe(norm(fighter2Code(8)));
+      expect(norm(sceneByName(p, "Main").legacyCode ?? "")).toBe(norm(fighterMainCode(8)));
+    },
+    120_000,
+  );
+
+  it(
+    "ブロック種入りの fighter が NROM ビルド＆コンパイルできる",
+    () => {
+      const v3 = buildTemplateProjectV3("fighter", { title: "t", mapperId: 0 });
+      const v2 = projectV3ToV2(v3);
+      const source = buildProjectSource(v2);
+      const assets = buildProjectAssets(v2);
+      const { sequences } = buildProjectSequences(v2);
+      const backgroundTiles = buildBackgroundTilesFromV3(v3);
+      const { rom } = compile(source, { ...assets, sequences, mapperId: 0, backgroundTiles });
+      expect(rom.byteLength).toBeGreaterThan(16);
+    },
+    120_000,
+  );
+});

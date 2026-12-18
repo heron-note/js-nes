@@ -32,6 +32,9 @@ import {
   loadRpgHeroPartBlocks,
   loadRpgMainSceneBlocks,
   loadRpgNpcPartBlocks,
+  loadFighter1PartBlocks,
+  loadFighter2PartBlocks,
+  loadFighterMainSceneBlocks,
 } from "./blocks/blockEditor.js";
 import { PART_TOOLBOX, SCENE_TOOLBOX } from "./blocks/toolbox.js";
 import {
@@ -1077,7 +1080,50 @@ function buildFighter(opts: BuildOpts): ProjectV3 {
 
   place(project, "Fighter1", 60, 180);
   place(project, "Fighter2", 180, 180);
+  seedFighterBlocks(project, opts);
   return project;
+}
+
+/**
+ * fighter のキャラ／シーンへブロックの種を埋め込む（seedPlatformerBlocks と同方式）。
+ * 生成コードが従来の legacyCode と一致することは createTemplatesBlocks.test.ts で検証する。
+ */
+function seedFighterBlocks(project: ProjectV3, opts: BuildOpts): void {
+  if (typeof document === "undefined") return;
+  try {
+    const hp = tuneNum(opts, "hp", { low: 3, normal: 5, high: 8 }, 5);
+    for (const id of project.characterOrder) {
+      const ch = project.characters[id]!;
+      if (ch.name === "Fighter1") {
+        const c = capturePartBlockState(
+          (ws) => loadFighter1PartBlocks(ws, { hp }),
+          PART_TOOLBOX,
+        );
+        ch.behaviorBlocks = c.blocks;
+        ch.legacyCode = c.code;
+      } else if (ch.name === "Fighter2") {
+        const c = capturePartBlockState(
+          (ws) => loadFighter2PartBlocks(ws, { hp }),
+          PART_TOOLBOX,
+        );
+        ch.behaviorBlocks = c.blocks;
+        ch.legacyCode = c.code;
+      }
+    }
+    for (const id of project.sceneOrder) {
+      const sc = project.scenes[id]!;
+      if (sc.name === "Main") {
+        const c = captureSceneBlockState(
+          (ws) => loadFighterMainSceneBlocks(ws, { hp }),
+          SCENE_TOOLBOX,
+        );
+        sc.logicBlocks = c.blocks;
+        sc.legacyCode = c.code;
+      }
+    }
+  } catch {
+    // テスト環境など DOM 不完全時は legacyCode のままにする
+  }
 }
 
 function buildRpg(opts: BuildOpts): ProjectV3 {
