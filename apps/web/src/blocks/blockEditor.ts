@@ -1165,6 +1165,85 @@ export function loadChaseMainSceneBlocks(
 }
 
 /**
+ * rpg テンプレのブロック種（Phase C 第5弾）。
+ * 生成コードが従来の legacyCode と一致することは createTemplatesBlocks.test.ts で検証する。
+ */
+export function loadRpgHeroPartBlocks(
+  workspace: Blockly.WorkspaceSvg,
+  opts: { paceCool: number },
+): void {
+  const ws = workspace;
+  ws.clear();
+  const cool = opts.paceCool;
+  partShell(
+    ws,
+    [
+      ["x", 64],
+      ["y", 64],
+      ["cool", 0],
+      ["hx", 0],
+      ["hy", 0],
+      ["hit", 0],
+    ],
+    [
+      ifStmt(ws, selfCompare(ws, "cool", ">", 0), [selfSub(ws, "cool", 1)], [
+        ifStmt(ws, btnCond(ws, "right", "held"), [selfAdd(ws, "x", 8), selfSet(ws, "cool", cool)]),
+        ifStmt(ws, btnCond(ws, "left", "held"), [selfSub(ws, "x", 8), selfSet(ws, "cool", cool)]),
+        ifStmt(ws, btnCond(ws, "up", "held"), [selfSub(ws, "y", 8), selfSet(ws, "cool", cool)]),
+        ifStmt(ws, btnCond(ws, "down", "held"), [selfAdd(ws, "y", 8), selfSet(ws, "cool", cool)]),
+      ]),
+      ifStmt(ws, selfCompare(ws, "x", "<", 16), [selfSet(ws, "x", 16)]),
+      ifStmt(ws, selfCompare(ws, "x", ">", 232), [selfSet(ws, "x", 232)]),
+      ifStmt(ws, selfCompare(ws, "y", "<", 16), [selfSet(ws, "y", 16)]),
+      ifStmt(ws, selfCompare(ws, "y", ">", 200), [selfSet(ws, "y", 200)]),
+      drawSpriteStmt(ws, 0, selfGet(ws, "x"), selfGet(ws, "y"), 0, 0),
+    ],
+  );
+}
+
+export function loadRpgNpcPartBlocks(workspace: Blockly.WorkspaceSvg): void {
+  const ws = workspace;
+  ws.clear();
+  partShell(
+    ws,
+    [
+      ["x", 160],
+      ["y", 96],
+      ["talk", 0],
+      ["hx", 0],
+      ["hy", 0],
+    ],
+    [drawSpriteStmt(ws, 1, selfGet(ws, "x"), selfGet(ws, "y"), 0, 1)],
+  );
+}
+
+export function loadRpgMainSceneBlocks(workspace: Blockly.WorkspaceSvg): void {
+  const ws = workspace;
+  ws.clear();
+  sceneShell(
+    ws,
+    [
+      ["hero", "Hero"],
+      ["npc", "Npc"],
+    ],
+    [
+      paletteStmt(ws, false, 0, 1, 17),
+      paletteStmt(ws, true, 0, 1, 34),
+      paletteStmt(ws, true, 1, 1, 39),
+    ],
+    [
+      behaviorCall(ws, "Hero", "hero"),
+      behaviorCall(ws, "Npc", "npc"),
+      instSet(ws, "npc", "talk", 0),
+      overlapXStmt(ws, "hero", "npc", [
+        instSet(ws, "npc", "talk", 1),
+        playToneStmt(ws, 0, 32, 10),
+      ]),
+    ],
+  );
+}
+
+/**
  * ビットマップのタイル格子ぶん drawSprite をワークスペース末尾へ追加する。
  * 最大 4×4。X/Y は self.x+tx*8 / self.y+ty*8。
  */

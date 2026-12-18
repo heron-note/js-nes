@@ -640,3 +640,106 @@ describe("chase のブロック種（Phase C）", () => {
     120_000,
   );
 });
+
+function rpgHeroCode(cool: number): string {
+  return [
+    "field x = 64;",
+    "field y = 64;",
+    "field cool = 0;",
+    "field hx = 0;",
+    "field hy = 0;",
+    "field hit = 0;",
+    "",
+    "behavior move(self) {",
+    "  if (self.cool > 0) { self.cool -= 1; } else {",
+    `    if (btn.right) { self.x += 8; self.cool = ${cool}; }`,
+    `    if (btn.left) { self.x -= 8; self.cool = ${cool}; }`,
+    `    if (btn.up) { self.y -= 8; self.cool = ${cool}; }`,
+    `    if (btn.down) { self.y += 8; self.cool = ${cool}; }`,
+    "  }",
+    "  if (self.x < 16) { self.x = 16; }",
+    "  if (self.x > 232) { self.x = 232; }",
+    "  if (self.y < 16) { self.y = 16; }",
+    "  if (self.y > 200) { self.y = 200; }",
+    "  drawSprite(0, self.x, self.y, 0, 0);",
+    "}",
+  ].join("\n");
+}
+
+const NPC_CODE = [
+  "field x = 160;",
+  "field y = 96;",
+  "field talk = 0;",
+  "field hx = 0;",
+  "field hy = 0;",
+  "",
+  "behavior move(self) {",
+  "  drawSprite(1, self.x, self.y, 0, 1);",
+  "}",
+].join("\n");
+
+const RPG_MAIN_CODE = [
+  "instance hero: Hero;",
+  "instance npc: Npc;",
+  "",
+  "function init() {",
+  "  setPalette(0, 1, 17, 0, 0);",
+  "  setSpritePalette(0, 1, 34, 0, 0);",
+  "  setSpritePalette(1, 1, 39, 0, 0);",
+  "}",
+  "",
+  "function update() {",
+  "  Hero.move(hero);",
+  "  Npc.move(npc);",
+  "  npc.talk = 0;",
+  dslHitNearX("hero", "npc", ["npc.talk = 1;", "playTone(0, 32, 10);"]),
+  "}",
+].join("\n");
+
+describe("rpg のブロック種（Phase C）", () => {
+  it(
+    "全キャラ・全シーンにブロックが埋め込まれ、生成コードが従来コードと一致する",
+    () => {
+      const p = buildTemplateProjectV3("rpg", { mapperId: 0 });
+
+      for (const id of p.characterOrder) {
+        expect(isEmptyBlockState(p.characters[id]!.behaviorBlocks)).toBe(false);
+      }
+      for (const id of p.sceneOrder) {
+        expect(isEmptyBlockState(p.scenes[id]!.logicBlocks)).toBe(false);
+      }
+
+      expect(norm(charByName(p, "Hero").legacyCode ?? "")).toBe(norm(rpgHeroCode(8)));
+      expect(norm(charByName(p, "Npc").legacyCode ?? "")).toBe(norm(NPC_CODE));
+      expect(norm(sceneByName(p, "Main").legacyCode ?? "")).toBe(norm(RPG_MAIN_CODE));
+    },
+    120_000,
+  );
+
+  it(
+    "調整（tuning）もブロック生成コードに反映される",
+    () => {
+      const p = buildTemplateProjectV3("rpg", {
+        mapperId: 0,
+        tuning: { pace: "fast" },
+      });
+      expect(norm(charByName(p, "Hero").legacyCode ?? "")).toBe(norm(rpgHeroCode(4)));
+    },
+    120_000,
+  );
+
+  it(
+    "ブロック種入りの rpg が NROM ビルド＆コンパイルできる",
+    () => {
+      const v3 = buildTemplateProjectV3("rpg", { title: "t", mapperId: 0 });
+      const v2 = projectV3ToV2(v3);
+      const source = buildProjectSource(v2);
+      const assets = buildProjectAssets(v2);
+      const { sequences } = buildProjectSequences(v2);
+      const backgroundTiles = buildBackgroundTilesFromV3(v3);
+      const { rom } = compile(source, { ...assets, sequences, mapperId: 0, backgroundTiles });
+      expect(rom.byteLength).toBeGreaterThan(16);
+    },
+    120_000,
+  );
+});

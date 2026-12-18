@@ -29,6 +29,9 @@ import {
   loadChaseMainSceneBlocks,
   loadChasePacPartBlocks,
   loadChasePelletPartBlocks,
+  loadRpgHeroPartBlocks,
+  loadRpgMainSceneBlocks,
+  loadRpgNpcPartBlocks,
 } from "./blocks/blockEditor.js";
 import { PART_TOOLBOX, SCENE_TOOLBOX } from "./blocks/toolbox.js";
 import {
@@ -1147,7 +1150,44 @@ function buildRpg(opts: BuildOpts): ProjectV3 {
 
   place(project, "Hero", 64, 64);
   place(project, "Npc", 160, 96);
+  seedRpgBlocks(project, opts);
   return project;
+}
+
+/**
+ * rpg のキャラ／シーンへブロックの種を埋め込む（seedPlatformerBlocks と同方式）。
+ * 生成コードが従来の legacyCode と一致することは createTemplatesBlocks.test.ts で検証する。
+ */
+function seedRpgBlocks(project: ProjectV3, opts: BuildOpts): void {
+  if (typeof document === "undefined") return;
+  try {
+    const paceCool = tuneNum(opts, "pace", { fast: 4, normal: 8, slow: 12 }, 8);
+    for (const id of project.characterOrder) {
+      const ch = project.characters[id]!;
+      if (ch.name === "Hero") {
+        const c = capturePartBlockState(
+          (ws) => loadRpgHeroPartBlocks(ws, { paceCool }),
+          PART_TOOLBOX,
+        );
+        ch.behaviorBlocks = c.blocks;
+        ch.legacyCode = c.code;
+      } else if (ch.name === "Npc") {
+        const c = capturePartBlockState(loadRpgNpcPartBlocks, PART_TOOLBOX);
+        ch.behaviorBlocks = c.blocks;
+        ch.legacyCode = c.code;
+      }
+    }
+    for (const id of project.sceneOrder) {
+      const sc = project.scenes[id]!;
+      if (sc.name === "Main") {
+        const c = captureSceneBlockState(loadRpgMainSceneBlocks, SCENE_TOOLBOX);
+        sc.logicBlocks = c.blocks;
+        sc.legacyCode = c.code;
+      }
+    }
+  } catch {
+    // テスト環境など DOM 不完全時は legacyCode のままにする
+  }
 }
 
 function buildChase(opts: BuildOpts): ProjectV3 {
